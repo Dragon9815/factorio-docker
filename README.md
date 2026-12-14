@@ -359,7 +359,7 @@ If PRESET is not specified or left empty, the map will be generated using the se
 
 ## Building images
 
-Normal deployments should pull published images rather than build them. For development, run `python3 build.py --both` from the repository root to build regular and rootless variants. Add `--multiarch --push-tags` only when you intend to publish images and have registry credentials configured.
+Normal deployments should pull published images rather than build them. For development, run `python3 build.py --both` from the repository root to build regular and rootless variants. Add `--multiarch --push-tags` only when you intend to publish images: set `REGISTRY_USERNAME` and `REGISTRY_PASSWORD` (a GitHub token with `write:packages`), and `IMAGE_NAME` or `--image` to choose the target (default `ghcr.io/factoriotools/factorio`).
 
 Use `--changed-from GIT_REF` to build only releases with new versions, changed archive checksums or added tags. Removing a tag alone does not trigger a rebuild. Automatic release updates use this mode; runtime/build-source changes and manual workflow runs rebuild all current versions.
 

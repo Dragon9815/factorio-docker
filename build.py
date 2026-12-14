@@ -6,6 +6,8 @@ import subprocess
 import argparse
 
 
+DEFAULT_IMAGE = "ghcr.io/factoriotools/factorio"
+
 PLATFORMS = [
     "linux/arm64",
     "linux/amd64",
@@ -46,26 +48,31 @@ def build_singlearch(build_dir, build_args, image_type="regular"):
         exit(1)
 
 
-def push_singlearch(tags):
+def push_singlearch(image, tags):
     for tag in tags:
         try:
-            subprocess.run(["docker", "push", f"factoriotools/factorio:{tag}"],
+            subprocess.run(["docker", "push", f"{image}:{tag}"],
                             check=True)
         except subprocess.CalledProcessError:
             print("Docker push failed")
             exit(1)
 
 
-def build_and_push(sha256, version, tags, push, multiarch, dockerfile="Dockerfile", builder_suffix="",
+def build_and_push(image, sha256, version, tags, push, multiarch, dockerfile="Dockerfile", builder_suffix="",
                    sha256_arm64=None):
     build_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docker")
     build_args = ["-f", dockerfile, "--build-arg", f"VERSION={version}", "--build-arg", f"SHA256={sha256}"]
     if sha256_arm64:
         # Native ARM64 archive available: the arm64 image runs it instead of the x64 build under box64
         build_args.extend(["--build-arg", f"SHA256_ARM64={sha256_arm64}"])
+    repository = os.environ.get("GITHUB_REPOSITORY")
+    if repository:
+        # Links the GHCR package to its source repository
+        server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+        build_args.extend(["--label", f"org.opencontainers.image.source={server}/{repository}"])
     build_args.append(".")
     for tag in tags:
-        build_args.extend(["-t", f"factoriotools/factorio:{tag}"])
+        build_args.extend(["-t", f"{image}:{tag}"])
     
     image_type = "rootless" if "rootless" in dockerfile.lower() else "regular"
     
@@ -74,14 +81,26 @@ def build_and_push(sha256, version, tags, push, multiarch, dockerfile="Dockerfil
     else:
         build_singlearch(build_dir, build_args, image_type)
         if push:
-            push_singlearch(tags)
+            push_singlearch(image, tags)
 
 
-def login():
+def registry_of(image):
+    """Return the registry host of an image reference (Docker Hub has none)."""
+    first, _, rest = image.partition("/")
+    if rest and ("." in first or ":" in first or first == "localhost"):
+        return first
+    return None
+
+
+def login(image):
     try:
-        username = os.environ["DOCKER_USERNAME"]
-        password = os.environ["DOCKER_PASSWORD"]
-        subprocess.run(["docker", "login", "-u", username, "-p", password], check=True)
+        username = os.environ["REGISTRY_USERNAME"]
+        password = os.environ["REGISTRY_PASSWORD"]
+        command = ["docker", "login", "-u", username, "--password-stdin"]
+        registry = registry_of(image)
+        if registry:
+            command.append(registry)
+        subprocess.run(command, input=password, text=True, check=True)
     except KeyError:
         print("Username and password need to be given")
         exit(1)
@@ -118,7 +137,9 @@ def release_changed(version, info, previous):
 
 def main():
     parser = argparse.ArgumentParser(description='Build Factorio Docker images')
-    parser.add_argument('--push-tags', action='store_true', help='Push images to Docker Hub')
+    parser.add_argument('--push-tags', action='store_true', help='Push images to the registry')
+    parser.add_argument('--image', default=os.environ.get("IMAGE_NAME", DEFAULT_IMAGE),
+                        help=f'Image repository to tag and push (default: $IMAGE_NAME or {DEFAULT_IMAGE})')
     parser.add_argument('--multiarch', action='store_true', help='Build multi-architecture images')
     parser.add_argument('--rootless', action='store_true', help='Build only rootless images')
     parser.add_argument('--both', action='store_true', help='Build both regular and rootless images')
@@ -152,7 +173,7 @@ def main():
         return
 
     if args.push_tags:
-        login()
+        login(args.image)
 
     # Build regular images
     if build_regular:
@@ -160,7 +181,7 @@ def main():
         for version, buildinfo in versions_to_build:
             sha256 = buildinfo["sha256"]
             tags = buildinfo["tags"]
-            build_and_push(sha256, version, tags, args.push_tags, args.multiarch,
+            build_and_push(args.image, sha256, version, tags, args.push_tags, args.multiarch,
                            sha256_arm64=buildinfo.get("sha256_arm64"))
     
     # Build rootless images
@@ -170,7 +191,7 @@ def main():
             sha256 = buildinfo["sha256"]
             original_tags = buildinfo["tags"]
             rootless_tags = generate_rootless_tags(original_tags)
-            build_and_push(sha256, version, rootless_tags, args.push_tags, args.multiarch, 
+            build_and_push(args.image, sha256, version, rootless_tags, args.push_tags, args.multiarch, 
                          dockerfile="Dockerfile.rootless", builder_suffix="-rootless",
                          sha256_arm64=buildinfo.get("sha256_arm64"))
 

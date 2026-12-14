@@ -8,7 +8,9 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule' || github.repository == 'factoriotools/factorio-docker'
+    # update.sh commits and pushes the new buildinfo.json and tags.
+    permissions:
+      contents: write
     outputs:
       sha: ${{ steps.update.outputs.sha }}
 
@@ -26,6 +28,9 @@ jobs:
   build:
     needs: check
     if: needs.check.outputs.sha != github.sha
+    permissions:
+      contents: read
+      packages: write
     uses: ./.github/workflows/docker-build.yml
     with:
       previous_sha: ${{ github.sha }}

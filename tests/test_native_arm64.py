@@ -95,7 +95,7 @@ class BuildTests(unittest.TestCase):
                     with self.subTest(multiarch=multiarch, dockerfile=dockerfile, arm_sha=arm_sha):
                         with patch.object(self.build, "build_singlearch") as single, \
                              patch.object(self.build, "build_and_push_multiarch") as multi:
-                            self.build.build_and_push("b" * 64, "2.1.24", ["test"], False,
+                            self.build.build_and_push("ghcr.io/owner/factorio", "b" * 64, "2.1.24", ["test"], False,
                                                       multiarch, dockerfile=dockerfile,
                                                       sha256_arm64=arm_sha)
                             call = (multi if multiarch else single).call_args
@@ -104,6 +104,7 @@ class BuildTests(unittest.TestCase):
                             self.assertEqual(args[:2], ["-f", dockerfile])
                             self.assertIn("SHA256=" + "b" * 64, args)
                             self.assertEqual("SHA256_ARM64=" + "a" * 64 in args, bool(arm_sha))
+                            self.assertIn("ghcr.io/owner/factorio:test", args)
 
     def test_main_passes_checksum_to_both_variants(self):
         data = {
@@ -116,9 +117,15 @@ class BuildTests(unittest.TestCase):
             self.build.main()
         self.assertEqual(build.call_count, 4)
         for call in build.call_args_list:
-            self.assertEqual(call.kwargs.get("sha256_arm64"), data[call.args[1]].get("sha256_arm64"))
+            self.assertEqual(call.kwargs.get("sha256_arm64"), data[call.args[2]].get("sha256_arm64"))
         self.assertEqual(sum(call.kwargs.get("dockerfile") == "Dockerfile.rootless"
                              for call in build.call_args_list), 2)
+        self.assertTrue(all(call.args[0] == self.build.DEFAULT_IMAGE for call in build.call_args_list))
+
+    def test_registry_of(self):
+        self.assertEqual(self.build.registry_of("ghcr.io/owner/factorio"), "ghcr.io")
+        self.assertEqual(self.build.registry_of("localhost:5000/factorio"), "localhost:5000")
+        self.assertIsNone(self.build.registry_of("factoriotools/factorio"))
 
 
 if __name__ == "__main__":

@@ -24,6 +24,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
 
       - name: Checkout
@@ -36,12 +39,14 @@ jobs:
         uses: docker/setup-qemu-action@v4
 
       - name: Build and push changed images
-        if: ${{ env.DOCKER_USERNAME != '' && env.DOCKER_PASSWORD != '' }}
         env:
-          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
-          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
           PREVIOUS_SHA: ${{ inputs.previous_sha || github.event.before }}
         run: |
+          # GHCR image names must be lowercase.
+          export IMAGE_NAME="ghcr.io/${OWNER,,}/factorio"
           args=(--push-tags --multiarch --both)
           # Runtime/build changes and manual runs rebuild all current versions.
           if [[ -n "$PREVIOUS_SHA" ]] && git cat-file -e "$PREVIOUS_SHA^{commit}" 2>/dev/null; then
